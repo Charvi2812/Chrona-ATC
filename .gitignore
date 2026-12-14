@@ -1,0 +1,8 @@
+# Local dependencies and configuration
+node_modules/
+backend/node_modules/
+backend/.env
+
+# Runtime logs
+*.log
+
