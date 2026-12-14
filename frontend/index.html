@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#080909" />
+    <title>Chrona ATC</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="integration.css" />
+  </head>
+  <body>
+    <div class="app-shell" id="appShell">
+      <section class="intro" id="intro" aria-label="Chrona ATC introduction">
+        <video class="intro-video" id="introVideo" src="chrona-intro.mp4" autoplay playsinline preload="auto"></video>
+        <div class="intro-grid"></div>
+        <div class="intro-orb"><span></span></div>
+        <div class="draw-trail" aria-hidden="true"></div>
+        <canvas class="intro-particles" id="introParticles" aria-hidden="true"></canvas>
+        <svg class="wordmark-draw" viewBox="0 0 1100 180" aria-label="Chrona ATC">
+          <text x="550" y="125" text-anchor="middle">CHRONA ATC</text>
+          <circle r="7"><animateMotion dur="1.8s" begin="1.65s" fill="freeze" path="M110,125 C250,15 350,160 470,85 S720,15 840,105 S970,135 1010,65" /></circle>
+        </svg>
+        <div class="logo-reveal"><div class="particles" id="particles"></div><img src="CHRONA.png" alt="Chrona logo" /></div>
+        <button class="skip" id="skipIntro">Skip intro <span>↗</span></button>
+      </section>
+
+      <section class="auth" id="auth">
+        <div class="auth-side">
+          <nav class="auth-nav"><img src="CHRONA.png" alt="" /><span>CHRONA <i>ATC</i></span></nav>
+          <div class="auth-logo-orbit" aria-hidden="true"><img src="CHRONA.png" alt="" /></div>
+          <div class="auth-copy"><p class="eyebrow">YOUR THINKING, AMPLIFIED</p><h2>Start a sharper<br />conversation.</h2><p>Chrona ATC is your private intelligence workspace for turning complex questions into clear next moves.</p></div>
+          <div class="auth-mesh" id="authMesh"></div>
+          <small>© 2026 CHRONA ATC</small>
+        </div>
+        <div class="form-panel">
+          <div class="form-card login-card">
+            <p class="eyebrow">WELCOME BACK</p><h2>Sign in to Chrona</h2><p class="form-sub">Pick up exactly where your thinking left off.</p>
+            <form id="loginForm"><label>Email<input type="email" placeholder="you@company.com" required /></label><label>Password<span class="password-wrap"><input type="password" placeholder="••••••••" required /><button type="button" class="peek">Show</button></span></label><a href="#" class="forgot">Forgot password?</a><button class="primary" type="submit">Continue <span>→</span></button></form>
+            <p class="switch-copy">New to Chrona? <button class="text-button" data-mode="signup">Create an account</button></p>
+          </div>
+          <div class="form-card signup-card">
+            <p class="eyebrow">CREATE YOUR SPACE</p><h2>Join Chrona ATC</h2><p class="form-sub">Your private workspace is one step away.</p>
+            <form id="signupForm"><label>Full name<input type="text" placeholder="Your name" required /></label><label>Work email<input type="email" placeholder="you@company.com" required /></label><label>Password<span class="password-wrap"><input type="password" placeholder="Create a password" required /><button type="button" class="peek">Show</button></span></label><button class="primary" type="submit">Create account <span>→</span></button></form>
+            <p class="switch-copy">Already have an account? <button class="text-button" data-mode="login">Sign in</button></p>
+          </div>
+        </div>
+      </section>
+
+      <main class="workspace" id="workspace">
+        <aside class="sidebar" id="sidebar">
+          <div class="brand"><img src="CHRONA.png" alt="" /><span>CHRONA <i>ATC</i></span><button class="mobile-close" id="closeSidebar">×</button></div>
+          <button class="new-chat" id="newChat"><b>＋</b> New chat <kbd>⌘ K</kbd></button>
+          <div class="side-links"><button class="active" id="newChatLink"><span>◈</span> New chat</button><button id="agentsButton"><span>◎</span> Agents</button><button><span>◌</span> Profile</button><button><span>⚙</span> Settings</button></div>
+          <div class="history"><div class="history-label">RECENT CHATS</div><div id="recentList"></div><button class="show-more" id="showMore">Show more <span>↓</span></button></div>
+          <button class="profile"><span class="avatar">AK</span><span><b>Aditya Kumar</b><small>Personal workspace</small></span><em>•••</em></button>
+        </aside>
+        <section class="chat-area">
+          <header><button class="menu" id="openSidebar">☰</button><div class="crumb"><span class="status-dot"></span> Chrona ATC <small>Personal</small></div><div class="header-actions"><label class="model-picker"><span>TOOLS</span><select id="modelSelect" aria-label="Choose a Chrona tool"><option value="chat">Chrona assistant · auto</option><option value="gemini">Gemini · Resume analysis</option><option value="groq">Groq · Draft an email</option></select></label><button title="Share">↗</button><button title="More">•••</button></div></header>
+          <div class="welcome" id="welcome"><div class="chrona-mark"><img src="CHRONA.png" alt="Chrona" /></div><p class="eyebrow">CHRONA ATC / READY</p><h1>What can I help<br />you <i>think through?</i></h1><div class="suggestions"><button>Analyze a complex problem <span>↗</span></button><button>Build a strategy <span>↗</span></button><button>Explore new possibilities <span>↗</span></button></div></div>
+          <div class="conversation" id="conversation"></div>
+          <div class="composer-wrap"><div class="chat-file" id="chatFileBadge" hidden><span id="chatFileName"></span><button type="button" id="removeChatFile" aria-label="Remove attachment">×</button></div><input type="file" id="chatAttachment" accept=".pdf,.docx,.txt,application/pdf,text/plain" hidden /><form class="composer" id="composer"><button type="button" class="attach" id="attachChatFile" title="Attach resume">＋</button><textarea id="prompt" rows="1" placeholder="Message Chrona ATC…"></textarea><button type="button" class="voice" title="Voice">⌁</button><button class="send" type="submit" title="Send">↑</button></form><p>Chrona routes resume analysis to Gemini and email drafts to Groq. Verify important information.</p></div>
+        </section>
+      </main>
+      <dialog class="task-dialog" id="resumeDialog" aria-labelledby="resumeTitle">
+        <div class="task-heading"><div><p class="eyebrow">GEMINI / CAREER ANALYSIS</p><h2 id="resumeTitle">Match your resume to a role</h2><p>Upload or paste your resume, then add the job description for a focused analysis.</p></div><button class="dialog-close" type="button" data-close-dialog aria-label="Close">×</button></div>
+        <form class="task-form" id="resumeForm">
+          <label class="field-label">Resume file <span>PDF, DOCX or TXT · up to 8 MB</span><input type="file" name="resume" accept=".pdf,.docx,.txt,application/pdf,text/plain" /></label>
+          <label class="field-label">Or paste resume text<textarea name="resumeText" rows="5" placeholder="Paste your resume text here…"></textarea></label>
+          <label class="field-label">Job description<textarea name="jobDescription" rows="5" required placeholder="Paste the role requirements and responsibilities…"></textarea></label>
+          <p class="task-status" id="resumeStatus" role="status"></p>
+          <button class="primary task-submit" type="submit">Analyze with Gemini <span>→</span></button>
+        </form>
+        <section class="task-results" id="resumeResults" hidden aria-live="polite"></section>
+      </dialog>
+      <dialog class="task-dialog" id="emailDialog" aria-labelledby="emailTitle">
+        <div class="task-heading"><div><p class="eyebrow">GROQ / EMAIL DRAFT</p><h2 id="emailTitle">Draft a thoughtful email</h2><p>Share the role details and optional resume or context; Groq will draft a tailored email.</p></div><button class="dialog-close" type="button" data-close-dialog aria-label="Close">×</button></div>
+        <form class="task-form" id="emailForm">
+          <div class="field-row"><label class="field-label">Your name <input type="text" name="candidateName" placeholder="Name for the sign-off" /></label><label class="field-label">Role title <input type="text" name="jobTitle" required placeholder="e.g. Product Designer" /></label></div>
+          <div class="field-row"><label class="field-label">Company <input type="text" name="company" placeholder="Company name" /></label><label class="field-label">Tone <select name="tone"><option value="professional">Professional</option><option value="warm">Warm</option><option value="confident">Confident</option></select></label></div>
+          <label class="field-label">Resume file <span>Optional · PDF, DOCX or TXT · up to 8 MB</span><input type="file" name="resume" accept=".pdf,.docx,.txt,application/pdf,text/plain" /></label>
+          <label class="field-label">Extra context<textarea name="context" rows="4" placeholder="Your relevant experience, a recruiter message, or what you want the email to mention…"></textarea></label>
+          <p class="task-status" id="emailStatus" role="status"></p>
+          <button class="primary task-submit" type="submit">Draft with Groq <span>→</span></button>
+        </form>
+        <section class="task-results" id="emailResults" hidden aria-live="polite"><div class="result-heading"><h3>Your draft</h3><button class="secondary-button" id="copyEmail" type="button">Copy</button></div><textarea id="emailOutput" rows="12" readonly aria-label="Generated email draft"></textarea></section>
+      </dialog>
+      <dialog class="task-dialog agents-dialog" id="agentsDialog" aria-labelledby="agentsTitle">
+        <div class="task-heading"><div><p class="eyebrow">CHRONA / MODEL TEAM</p><h2 id="agentsTitle">Models &amp; what they do</h2><p>Each model has a focused role in Chrona’s workflow.</p></div><button class="dialog-close" type="button" data-close-dialog aria-label="Close">×</button></div>
+        <section class="agent-model-grid" id="agentModelList" aria-live="polite"><p class="agent-loading">Loading model details…</p></section>
+      </dialog>
+      <div class="toast" id="toast"></div>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>
