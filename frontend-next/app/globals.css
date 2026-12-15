@@ -1,0 +1,5 @@
+@import "tailwindcss";
+@import "./legacy.css";
+@import "./integration.css";
+
+/* Tailwind is available for all components; legacy selectors remain intact to preserve the approved visual design. */
