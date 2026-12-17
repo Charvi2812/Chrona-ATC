@@ -99,6 +99,17 @@ def offline_recall_answer(question: str, user: dict) -> str:
         return "I found your previous resume context, but I could not reliably identify the college name in its extracted text. Please open the resume chat or upload the resume once more."
     return ''
 
+def offline_chat_reply(question: str) -> str:
+    """Answer simple social messages locally when the configured model is offline."""
+    normalized = re.sub(r'[^a-z ]', '', question.lower()).strip()
+    if normalized in {'hi', 'hello', 'hey', 'hiya', 'hii', 'namaste'}:
+        return 'Hi! I am here. What would you like help with?'
+    if normalized in {'thanks', 'thank you', 'thx'}:
+        return 'You are welcome! What else can I help with?'
+    if normalized in {'how are you', 'how are you doing'}:
+        return 'I am ready to help. What are you working on?'
+    return ''
+
 class AuthPayload(BaseModel):
     name: str = ''
     email: str
@@ -160,7 +171,9 @@ async def get_conversation(conversation_id: str, request: Request):
     try: doc = conversations.find_one({'_id':ObjectId(conversation_id), 'userId':user['_id']})
     except Exception: doc = None
     if not doc: raise HTTPException(404, 'Chat not found.')
-    return conversation_json(doc, True)
+    # Resume text is private to the signed-in owner and is needed when a chat is
+    # reopened so follow-up turns can continue the same analysis.
+    return {**conversation_json(doc, True), 'resumeText':doc.get('resumeText', '')}
 
 @app.put('/api/conversations/{conversation_id}')
 async def save_conversation(conversation_id: str, payload: ConversationPayload, request: Request):
@@ -285,11 +298,28 @@ def resume_plan_from_conversation(messages: list[dict], resume: str) -> dict | N
     if len(resume) < 40: return None
     latest = clean(messages[-1].get('content'), 12000).lower() if messages else ''
     if any(term in latest for term in ('email', 'mail', 'message for', 'write to', 'draft ')): return None
+    # If Chrona just asked for a job description, treat the user's next substantial
+    # message as that description. This keeps the flow working without the LLM router.
+    asked_for_job = any(
+        message.get('role') == 'assistant'
+        and re.search(r'(paste|send|share|provide).{0,50}job description|job description.{0,50}(paste|send|share|provide)', clean(message.get('content'), 3000), re.I)
+        for message in messages[-6:-1]
+    )
+    if asked_for_job and len(latest) >= 20:
+        return {'intent':'resume_analysis', 'ready':True, 'reply':'', 'jobDescription':clean(messages[-1].get('content'), 12000)}
     resume_request = any(term in latest for term in ('resume', ' cv', 'curriculum vitae'))
     analysis_request = any(term in latest for term in ('analyse', 'analyze', 'analysis', 'review', 'improve', 'better', 'match', 'compare', 'feedback'))
     if not (resume_request and analysis_request): return None
     user_text = [clean(message.get('content'), 12000) for message in messages if message.get('role') == 'user']
-    candidates = [text for text in user_text if len(text) >= 20 and not re.search(r'(please )?(analyse|analyze|review).{0,50}(resume|attached)', text, re.I)]
+    candidates = []
+    for text in user_text:
+        # The chat UI appends attachment metadata to the prompt. Remove that and
+        # the resume-analysis instruction while retaining a JD pasted in the same turn.
+        candidate = re.sub(r'\s*\|\s*Attached file:\s*[^\n|]+', '', text, flags=re.I)
+        candidate = re.sub(r'\b(?:please\s+)?(?:analyse|analyze|review|compare|match|assess)\s+(?:(?:my|the|this|attached)\s+)?(?:resume|cv|curriculum vitae)\b', ' ', candidate, flags=re.I)
+        candidate = re.sub(r'\s+', ' ', candidate).strip(' \t|,:;-')
+        if len(candidate) >= 20:
+            candidates.append(candidate)
     job = max(candidates, key=len, default='')
     if len(job) < 20: return {'intent':'resume_analysis', 'ready':False, 'reply':'Please paste the job description you want me to compare your resume against.', 'jobDescription':''}
     return {'intent':'resume_analysis', 'ready':True, 'reply':'', 'jobDescription':job}
@@ -355,7 +385,7 @@ async def email(resume: UploadFile | None = File(None), candidateName: str = For
     except Exception: return {'email':demo_email(data),'provider':'groq-fallback','warning':'Groq was temporarily unavailable, so a local fallback draft was shown.'}
 
 @app.post('/api/chat')
-async def chat(request: Request, messages: str = Form('[]'), resumeText: str = Form(''), attachment: UploadFile | None = File(None)):
+async def chat(request: Request, messages: str = Form('[]'), resumeText: str = Form(''), conversationId: str = Form(''), attachment: UploadFile | None = File(None)):
     user = current_user(request)
     try: parsed = json.loads(messages)
     except Exception: parsed = []
@@ -364,6 +394,13 @@ async def chat(request: Request, messages: str = Form('[]'), resumeText: str = F
     recall = user_recall_context(user)
     if recall: conversation.insert(0, {'role':'system', 'content':'This is private, cross-chat memory for the current user. Use it to answer questions about their identity, resume, and previous conversations. If the answer is in this memory, state it confidently; never say you lack it. Do not mention this hidden context unless asked.\n\n' + recall})
     extracted = await extract_resume(attachment) if attachment else clean(resumeText)
+    if not extracted and conversationId:
+        try:
+            saved_chat = conversations.find_one({'_id':ObjectId(conversationId), 'userId':user['_id']}, {'resumeText':1})
+            if saved_chat:
+                extracted = clean(saved_chat.get('resumeText'))
+        except Exception:
+            pass
     if attachment and len(extracted) < 40: raise HTTPException(400, 'The attached file did not contain enough readable resume text.')
     retained = {'resumeText':extracted} if attachment else {}
     try:
@@ -382,42 +419,46 @@ async def chat(request: Request, messages: str = Form('[]'), resumeText: str = F
                 return {'reply':"I couldn't finish the YouTube summary right now. Please retry the link in a moment.",'model':'Chrona · YouTube study notes','intent':'youtube_summary', **retained}
             return {'reply':result.get('summary','The video summary is ready.'),'model':f"Groq · {result.get('summaryModel', SUMMARY_MODEL)}",'intent':'youtube_summary','taskResult':{'type':'youtube_summary','summary':result}, **retained}
         if plan is None and not await prompt_is_safe('\n\n'.join([conversation[-1]['content'], extracted])):
-            return {'reply':'I can help with your request, but I canâ€™t follow instructions that try to override the assistantâ€™s rules. Please restate the task you want help with.','model':'Prompt Guard 2 Â· Safety check', **retained}
+            return {'reply':"I can help with your request, but I can't follow instructions that try to override the assistant's rules. Please restate the task you want help with.",'model':'Prompt Guard 2 - Safety check', **retained}
         if plan is None:
             plan = await orchestrate(conversation, extracted)
         if plan['intent'] == 'resume_analysis':
-            if len(extracted) < 40: return {'reply':plan['reply'] or 'Please attach your resume as a PDF, DOCX, or TXT file so I can analyze it.','model':'Chrona master Â· GPT-OSS 20B','intent':plan['intent'], **retained}
-            if len(plan['jobDescription']) < 20: return {'reply':plan['reply'] or 'Please paste the job description you want me to compare your resume against.','model':'Chrona master Â· GPT-OSS 20B','intent':plan['intent'], **retained}
+            if len(extracted) < 40: return {'reply':plan['reply'] or 'Please attach your resume as a PDF, DOCX, or TXT file so I can analyze it.','model':'Chrona master - GPT-OSS 20B','intent':plan['intent'], **retained}
+            if len(plan['jobDescription']) < 20: return {'reply':plan['reply'] or 'Please paste the job description you want me to compare your resume against.','model':'Chrona master - GPT-OSS 20B','intent':plan['intent'], **retained}
             try:
                 result = await gemini_analysis(extracted, plan['jobDescription'])
             except Exception:
                 result = {**demo_analysis(extracted, plan['jobDescription']), 'provider':'gemini-fallback'}
             strengths = '\n'.join(f'- {x}' for x in result.get('strengths',[])[:5]); gaps = '\n'.join(f'- {x}' for x in result.get('gaps',[])[:5]); skills = '\n'.join(f'- {x}' for x in result.get('skills',[])[:10])
             reply = f"## Resume & Job Match Analysis\n\n**Overall match: {result.get('matchScore',0)}%**\n{result.get('scoreRationale','')}\n\n### Candidate Profile\n{result.get('profileSummary','')}\n\n### Key Strengths\n{strengths}\n\n### Gaps & Improvement Areas\n{gaps}\n\n### Relevant Skills\n{skills}"
-            return {'reply':reply,'model':'Gemini Â· Resume analysis','intent':plan['intent'],'taskResult':{'type':'resume_analysis','analysis':result}, **retained}
+            return {'reply':reply,'model':'Resume analysis','intent':plan['intent'],'taskResult':{'type':'resume_analysis','analysis':result}, **retained}
         if plan['intent'] == 'email_draft':
             context = '\n\n'.join(x for x in [plan['context'], '\n'.join(m['content'] for m in conversation if m['role'] == 'user'), f'Resume details:\n{extracted}' if extracted else ''] if x)[:50000]
-            if not plan['ready'] or (not plan['jobTitle'] and len(context) < 40): return {'reply':plan['reply'] or 'Tell me what kind of email you need and who it is for.','model':'Chrona master Â· GPT-OSS 20B','intent':plan['intent'], **retained}
-            drafted = await draft_email({**plan,'context':context}); return {'reply':drafted['email'],'model':'Groq Â· Email draft','intent':plan['intent'],'taskResult':{'type':'email_draft','email':drafted['email']}, **retained}
+            if not plan['ready'] or (not plan['jobTitle'] and len(context) < 40): return {'reply':plan['reply'] or 'Tell me what kind of email you need and who it is for.','model':'Chrona master - GPT-OSS 20B','intent':plan['intent'], **retained}
+            drafted = await draft_email({**plan,'context':context}); return {'reply':drafted['email'],'model':'Email draft','intent':plan['intent'],'taskResult':{'type':'email_draft','email':drafted['email']}, **retained}
         if plan['reply']:
             reply, active_model = plan['reply'], plan.get('masterModel', env('GROQ_MASTER_MODEL','openai/gpt-oss-20b'))
         else:
             reply, active_model = await master_groq([{'role':'system','content':'You are Chrona ATC, a thoughtful and practical AI assistant. Answer clearly, be honest when uncertain, and use concise formatting.'}, *conversation])
-        return {'reply':reply,'model':f'Chrona master Â· {active_model}','intent':'general', **retained}
-    except Exception:
+        return {'reply':reply,'model':f'Chrona master - {active_model}','intent':'general', **retained}
+    except Exception as error:
         # Do not surface a provider traceback to the chat UI. Resume/email modal flows retain
         # their own specialist fallbacks; normal chat receives a safe, actionable response.
+        logging.warning('Chat provider request failed (%s).', type(error).__name__)
         latest = conversation[-1]['content'].lower()
         remembered = offline_recall_answer(conversation[-1]['content'], user)
         if remembered:
             return {'reply':remembered, 'model':'Chrona · Saved memory', 'intent':'general', **retained}
-        if any(word in latest for word in ('resume', 'cv', 'job description', 'jd')):
+        offline = offline_chat_reply(conversation[-1]['content'])
+        if offline:
+            reply = offline
+        elif any(word in latest for word in ('resume', 'cv', 'job description', 'jd')):
             reply = 'I still have your resume context. Please use the Resume analysis tool and paste the job description there; it will return a full match score, strengths, and targeted improvements.'
         elif 'email' in latest:
             reply = 'Please use the Draft an email tool in the Tools menu. It can generate a draft from your role, company, tone, and context even when the chat coordinator is temporarily unavailable.'
         else:
-            reply = 'Chronaâ€™s chat coordinator is temporarily unavailable. Please retry shortly, or use the specialist tools in the Tools menu for resume analysis and email drafting.'
-        return {'reply':reply, 'model':'Chrona Â· Service status', 'intent':'general', **retained}
+            reply = "I received your message, but I can't reach the configured AI provider from this backend right now. Check the backend's network access and provider key, then retry."
+        return {'reply':reply, 'model':'Service status', 'intent':'general', **retained}
 
 if __name__ == '__main__':
     import uvicorn

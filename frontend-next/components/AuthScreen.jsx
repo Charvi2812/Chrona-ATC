@@ -7,7 +7,7 @@ function PasswordField({ placeholder }) {
   return <span className="password-wrap"><input name="password" type={shown ? 'text' : 'password'} placeholder={placeholder} required minLength="8" /><button type="button" className="peek" onClick={() => setShown(!shown)}>{shown ? 'Hide' : 'Show'}</button></span>;
 }
 
-export default function AuthScreen({ onEnter }) {
+export default function AuthScreen({ onEnter, notice = '' }) {
   const [mode, setMode] = useState('login');
   const [error, setError] = useState('');
   const submit = async (event) => { event.preventDefault(); setError(''); const form = new FormData(event.currentTarget); try { const response = await fetch(`/api/auth/${mode === 'login' ? 'login' : 'register'}`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ name:form.get('name') || '', email:form.get('email') || event.currentTarget.querySelector('input[type="email"]')?.value, password:form.get('password') }) }); const data = await response.json(); if (!response.ok) throw new Error(data.detail || 'Could not sign you in.'); localStorage.setItem('chronaSession', JSON.stringify(data)); onEnter(data); } catch (e) { setError(e.message); } };
@@ -20,7 +20,7 @@ export default function AuthScreen({ onEnter }) {
       <div className="auth-mesh" /><small>© 2026 CHRONA ATC</small>
     </div>
     <div className="form-panel">
-      <div className="form-card login-card"><p className="eyebrow">WELCOME BACK</p><h2>Sign in to Chrona</h2><p className="form-sub">Pick up exactly where your thinking left off.</p>
+      <div className="form-card login-card"><p className="eyebrow">WELCOME BACK</p><h2>Sign in to Chrona</h2><p className="form-sub">{notice || 'Pick up exactly where your thinking left off.'}</p>
         <form onSubmit={submitLogin}><label>Email<input type="email" placeholder="you@company.com" required /></label><label>Password<PasswordField placeholder="••••••••" /></label><a href="#" className="forgot">Forgot password?</a><button className="primary" type="submit">Continue <span>→</span></button></form>
         <p className="switch-copy">New to Chrona? <button className="text-button" type="button" onClick={() => setMode('signup')}>Create an account</button></p>
       </div>
