@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 RISK_BY_ACTION = {
-    'open_app': 'low', 'browser_search': 'low', 'screenshot': 'moderate',
+    'open_app': 'low', 'browser_search': 'low', 'calculator_calculate': 'low', 'screenshot': 'moderate',
     'create_file': 'moderate', 'move_file': 'moderate', 'set_volume': 'moderate', 'write_notepad': 'moderate',
     'delete_file': 'high', 'send_email': 'high', 'shutdown': 'critical',
     'restart': 'critical', 'lock_screen': 'moderate',

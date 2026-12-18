@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import os
+import ast
+import math
+import operator
 import subprocess
 import time
 import webbrowser
@@ -16,6 +19,75 @@ ALLOWED_ROOTS = [Path.home() / name for name in ('Desktop', 'Documents', 'Downlo
 _playwright = None
 _browser = None
 
+_MATH_OPERATORS = {
+    ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+    ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod, ast.Pow: operator.pow,
+    ast.UAdd: operator.pos, ast.USub: operator.neg,
+}
+
+def _calculate(expression: str) -> float | int:
+    """Evaluate basic arithmetic only; never run user text as Python code."""
+    tree = ast.parse(expression, mode='eval')
+    def visit(node):
+        if isinstance(node, ast.Expression): return visit(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+            return node.value
+        if isinstance(node, ast.BinOp) and type(node.op) in _MATH_OPERATORS:
+            left, right = visit(node.left), visit(node.right)
+            if isinstance(node.op, ast.Pow) and (abs(right) > 10 or abs(left) > 1_000_000):
+                raise ValueError('That exponent is too large for the calculator.')
+            return _MATH_OPERATORS[type(node.op)](left, right)
+        if isinstance(node, ast.UnaryOp) and type(node.op) in _MATH_OPERATORS:
+            return _MATH_OPERATORS[type(node.op)](visit(node.operand))
+        raise ValueError('Use a basic arithmetic expression with numbers and +, -, *, /, or parentheses.')
+    result = visit(tree)
+    if isinstance(result, complex) or not math.isfinite(result):
+        raise ValueError('The calculation did not produce a finite real number.')
+    return result
+
+def _enter_calculator_expression(expression: str) -> None:
+    """Focus the Calculator display, enter a constrained expression, and evaluate it."""
+    try:
+        import pyautogui
+        import pygetwindow as gw
+    except Exception as error:
+        raise RuntimeError('Calculator opened, but entering the operation needs PyAutoGUI and PyGetWindow.') from error
+    window = None
+    for _ in range(40):
+        windows = [item for item in gw.getWindowsWithTitle('Calculator') if item.width and item.height]
+        if windows:
+            window = windows[-1]
+            break
+        time.sleep(.15)
+    if window is None:
+        raise RuntimeError('Calculator opened, but its window was not found to enter the operation.')
+    if window.isMinimized: window.restore()
+    try: window.activate()
+    except Exception: pass
+    time.sleep(.25)
+    # Click the number display, then verify foreground ownership before typing.
+    pyautogui.click(window.left + max(35, window.width - 45), window.top + max(100, int(window.height * .25)))
+    time.sleep(.15)
+    active = gw.getActiveWindow()
+    if not active or active._hWnd != window._hWnd:
+        raise RuntimeError('Calculator did not receive keyboard focus; the operation was not typed into another app.')
+    pyautogui.press('esc')
+    ui_expression = expression.replace('**', '^')
+    for char in ui_expression:
+        if char.isspace(): continue
+        if char in '+*^()%':
+            shift_key = {'+':'=', '*':'8', '^':'6', '(':'9', ')':'0', '%':'5'}[char]
+            pyautogui.keyDown('shift')
+            try: pyautogui.press(shift_key)
+            finally: pyautogui.keyUp('shift')
+        elif char in '0123456789./%-':
+            pyautogui.press(char)
+        else:
+            raise ValueError('Calculator input contains an unsupported character.')
+    pyautogui.press('enter')
+    time.sleep(.2)
+
 def _safe_user_path(raw: str) -> Path:
     candidate = Path(os.path.expandvars(raw)).expanduser()
     if not candidate.is_absolute(): candidate = Path.home() / 'Desktop' / candidate
@@ -30,6 +102,13 @@ def execute(action: str, arguments: dict) -> dict:
         if not command: raise ValueError('That application is not on Chrona’s approved launch list.')
         subprocess.Popen(command, shell=False)  # no user-provided executable or shell string
         return {'message': f'Opened {app}.', 'verified': True}
+    if action == 'calculator_calculate':
+        expression = str(arguments.get('expression', ''))[:200]
+        value = _calculate(expression)
+        subprocess.Popen(SAFE_APPS['calculator'], shell=False)
+        _enter_calculator_expression(expression)
+        shown = f'{value:.10g}' if isinstance(value, float) else str(value)
+        return {'message': f'Entered {expression} in Calculator. Result: {shown}', 'expression': expression, 'value': shown, 'verified': True}
     if action == 'browser_search':
         query = arguments.get('query', '')[:500]
         # Playwright is preferred when installed; opening the default browser is a reliable fallback.
@@ -40,10 +119,15 @@ def execute(action: str, arguments: dict) -> dict:
                 _playwright = sync_playwright().start()
                 _browser = _playwright.chromium.launch(headless=False)
             page = _browser.new_page(); page.goto('https://www.google.com/search?q=' + quote_plus(query), wait_until='domcontentloaded')
-            return {'message': f'Opened a browser search for {query}.', 'verified': True}
+            try: page.locator('h3').first.wait_for(timeout=8000)
+            except Exception: pass
+            results = page.locator('div.MjjYud').evaluate_all("""els => els.map(el => ({title: el.querySelector('h3')?.innerText || '', url: el.querySelector('a:has(h3)')?.href || '', snippet: el.querySelector('.VwiC3b, [data-sncf]')?.innerText || ''})).filter(x => x.title && x.url).slice(0, 5)""")
+            if not results:
+                results = page.locator('div.g').evaluate_all("""els => els.map(el => ({title: el.querySelector('h3')?.innerText || '', url: el.querySelector('a:has(h3)')?.href || '', snippet: el.querySelector('.VwiC3b, [data-sncf]')?.innerText || ''})).filter(x => x.title && x.url).slice(0, 5)""")
+            return {'message': f'Google search results for {query}.', 'query': query, 'results': results, 'verified': bool(results)}
         except Exception:
             webbrowser.open('https://www.google.com/search?q=' + quote_plus(query), new=2)
-            return {'message': f'Opened a browser search for {query}.', 'verified': True, 'fallback': 'default browser'}
+            return {'message': f'Opened a browser search for {query}, but could not read the results. Install the desktop Playwright browser to return results in chat.', 'query': query, 'results': [], 'verified': False, 'fallback': 'default browser'}
     if action == 'screenshot':
         target = Path.home() / 'Pictures' / 'Chrona Screenshots'; target.mkdir(parents=True, exist_ok=True)
         from datetime import datetime
