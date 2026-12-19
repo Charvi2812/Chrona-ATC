@@ -24,8 +24,31 @@ def create_plan(instruction: str) -> list[dict]:
         amount = re.search(r'(\d{1,3})\s*%', lower)
         level = amount.group(1) if amount else ('100' if any(x in lower for x in ('max', 'full')) else '50')
         return [_step('set_volume', f'Set volume to {level}%', level=level)]
+    if re.search(r'\bcalculator\b', lower):
+        natural = re.search(r'\b(add|sum|subtract|minus|multiply|times|divide)\s+(-?\d+(?:\.\d+)?)\s+(and|to|from|by|with)\s+(-?\d+(?:\.\d+)?)\b', text, re.I)
+        if natural:
+            verb, first, connector, second = natural.groups()
+            left, right = first, second
+            if verb.lower() in ('add', 'sum'): symbol = '+'
+            elif verb.lower() in ('subtract', 'minus'):
+                symbol = '-'
+                if connector.lower() == 'from': left, right = second, first
+            elif verb.lower() in ('multiply', 'times'): symbol = '*'
+            else: symbol = '/'
+            return [_step('calculator_calculate', f'Calculate {left} {symbol} {right}', expression=f'{left} {symbol} {right}')]
+        operation = re.search(r'\b(?:calculate|compute|solve|evaluate|perform|what is|what\'s)\b\s*(?:the operation\s*)?(.+)$', text, re.I)
+        if operation:
+            expression = operation.group(1).strip().rstrip('?.!')
+            expression = re.sub(r'\b(?:multiplied by|times)\b', '*', expression, flags=re.I)
+            expression = re.sub(r'\b(?:divided by|over)\b', '/', expression, flags=re.I)
+            expression = re.sub(r'\bplus\b', '+', expression, flags=re.I)
+            expression = re.sub(r'\bminus\b', '-', expression, flags=re.I)
+            if re.fullmatch(r'[\d\s.+*/()%\-^]+', expression) and re.search(r'\d', expression):
+                expression = expression.replace('^', '**')
+                return [_step('calculator_calculate', f'Calculate {expression}', expression=expression)]
+        return [_step('open_app', 'Open Calculator', app='calculator')]
     if any(x in lower for x in ('search ', 'google ')):
-        query = re.sub(r'^(?:chrona[, ]*)?(?:open (?:chrome|browser) (?:and )?)?(?:search(?: google)? for|google|search)\s+', '', text, flags=re.I).strip(' .')
+        query = re.sub(r'^(?:chrona[, ]*)?(?:open (?:chrome|browser) (?:and )?)?(?:search(?: google)?(?: for)?|google|search)\s+', '', text, flags=re.I).strip(' .')
         if query: return [_step('browser_search', f'Search the web for “{query}”', query=query)]
     app_match = re.search(r'\b(?:open|launch|start)\s+(chrome|edge|notepad|calculator|explorer|settings|gmail)\b', lower)
     if app_match: return [_step('open_app', f'Open {app_match.group(1).title()}', app=app_match.group(1))]
