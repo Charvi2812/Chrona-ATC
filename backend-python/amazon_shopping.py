@@ -17,7 +17,9 @@ from amazon_intent import parse
 
 CONNECT = 'Connect your Amazon account to start searching for products directly through Chrona.'
 DISABLED = 'Amazon Shopping is currently disabled. Enable it to continue shopping through Chrona.'
-MANUAL = 'Send your own specifications to compare them here. For example, “Compare A: ₹1500, 8 h battery | B: ₹1800, 12 h battery”.'
+MANUAL = ('Give both product names and at least two matching specs for each. For example: '
+          '“Compare A: HP Victus RTX 4050; i5 13th gen, 16 GB RAM, 512 GB SSD, 144 Hz, ₹90000 | '
+          'B: HP Victus RTX 3050; i5 12th gen, 8 GB RAM, 512 GB SSD, 144 Hz, ₹75000”.')
 TOOLS = {'search': 'amazon_search_products', 'refine': 'amazon_refine_search', 'details': 'amazon_get_product_details',
          'link': 'amazon_get_product_link', 'variations': 'amazon_get_variations', 'compare': 'amazon_compare_products',
          'manual': 'amazon_compare_products'}
@@ -67,6 +69,7 @@ def differences(names, text, recommend=True):
         ('price', r'₹\s*(\d+(?:\.\d+)?)', True),
         ('battery life', r'(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h\b)', False),
         ('RAM', r'(\d+)\s*gb\s*ram', False),
+        ('storage', r'(\d+)\s*(?:gb|tb)\s*(?:ssd|storage|nvme)', False),
         ('refresh rate', r'(\d+)\s*hz', False)]:
         pair = [re.findall(pattern, n.replace(',', ''), re.I) for n in names]
         if not all(len(set(v)) == 1 for v in pair) or float(pair[0][0]) == float(pair[1][0]):
@@ -83,12 +86,72 @@ def differences(names, text, recommend=True):
 
 def manual_comparison(names, text):
     sides = []
-    for n in names:
-        name, _, features = n.partition(':')
-        sides.append({'name': name, 'features': [features.strip() or n]})
+    for index, n in enumerate(names):
+        pieces = [piece.strip() for piece in re.split(r'\s*[;|]\s*', n) if piece.strip()]
+        name = pieces[0] if pieces else f'Product {"AB"[index]}'
+        if re.match(r'^(?:₹|rs\.?\s*\d|inr\s*\d|\d+\s*(?:gb|tb|mah|hz|hours?|hrs?))', name, re.I):
+            name = f'Product {"AB"[index]}'
+        features = pieces[1:] or [n]
+        sides.append({'name': name[:140], 'features': features, 'pros': [], 'cons': []})
+    for label, pattern, prefer_low in [
+        ('price', r'₹\s*(\d+(?:\.\d+)?)', True),
+        ('battery life', r'(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h\b)', False),
+        ('RAM', r'(\d+)\s*gb\s*ram', False),
+        ('storage', r'(\d+)\s*(?:gb|tb)\s*(?:storage|ssd)', False),
+        ('refresh rate', r'(\d+)\s*hz', False),
+    ]:
+        values = [re.findall(pattern, n.replace(',', ''), re.I) for n in names]
+        if not all(len(set(v)) == 1 for v in values):
+            continue
+        numbers = [float(v[0]) for v in values]
+        if numbers[0] == numbers[1]:
+            continue
+        winner = 0 if (numbers[0] < numbers[1]) == prefer_low else 1
+        loser = 1 - winner
+        sides[winner]['pros'].append(f'Better listed {label}: {values[winner][0]} vs {values[loser][0]}.')
+        sides[loser]['cons'].append(f'Lower listed {label}: {values[loser][0]} vs {values[winner][0]}.')
+    for side in sides:
+        side['pros'].extend('Specified: ' + feature[:180] for feature in side['features'][:3])
+        if not side['pros']:
+            side['pros'].append('No comparable advantage was supplied.')
+        if not side['cons']:
+            side['cons'].append('No comparable drawback was supplied.')
     recommendation = differences(names, text)
-    return response('comparison', 'Based on your specifications.' + (recommendation or
-                    ' I need comparable measurements to recommend one.'), products=sides, manual=True)
+    message = 'Based on the specs you supplied.'
+    if recommendation:
+        message += recommendation
+    else:
+        message += ' Add comparable price, RAM, storage, battery or display values for a stronger recommendation.'
+    return response('comparison', message, products=sides, manual=True)
+
+
+def listing_tradeoffs(items):
+    for i, item in enumerate(items):
+        other = items[1 - i]
+        item['pros'], item['cons'] = [], []
+        if item.get('price') is not None and other.get('price') is not None and item['price'] != other['price']:
+            if item['price'] < other['price']:
+                item['pros'].append(f'Lower current price than {other["name"]}.')
+            else:
+                item['cons'].append(f'Higher current price than {other["name"]}.')
+        if item.get('rating') is not None and other.get('rating') is not None and item['rating'] != other['rating']:
+            if float(item['rating']) > float(other['rating']):
+                item['pros'].append(f'Higher Amazon rating ({item["rating"]} vs {other["rating"]}).')
+            else:
+                item['cons'].append(f'Lower Amazon rating ({item["rating"]} vs {other["rating"]}).')
+        availability = str(item.get('availability') or '').lower()
+        if any(word in availability for word in ('out of stock', 'unavailable', 'not available')):
+            item['cons'].append('Amazon currently lists this item as unavailable.')
+        elif 'in stock' in availability or availability == 'available':
+            item['pros'].append('Currently listed as available on Amazon.')
+        other_features = {feature.casefold() for feature in other.get('features', [])}
+        for feature in item.get('features', [])[:3]:
+            if feature.casefold() not in other_features:
+                item['pros'].append('Amazon-listed feature: ' + feature[:180])
+        if not item['pros']:
+            item['pros'].append('No distinct advantage is verified by the available listing data.')
+        if not item['cons']:
+            item['cons'].append('No distinct drawback is verified by the available listing data.')
 
 
 def limited(plan, ctx):
@@ -109,6 +172,32 @@ async def results(plan, ctx, catalog, text):
     f = plan.filters
     if plan.op == 'manual':
         ctx.update(manual=plan.names, selected=[])
+        if configured() and os.getenv('AMAZON_COMPARISON_APPROVED') == '1':
+            titles = [re.split(r'\s*[;|]\s*', name, maxsplit=1)[0].strip() for name in plan.names]
+            matched = []
+            for title in titles:
+                hits = await catalog.search(Filters(product=title[:100]))
+                query_words = set(re.findall(r'[a-z0-9]+', title.casefold()))
+                hit = next((item for item in hits if contains(item['name'], title)), None)
+                if not hit and len(query_words) >= 2:
+                    hit = max(hits, key=lambda item: len(query_words & set(re.findall(r'[a-z0-9]+', item['name'].casefold()))) /
+                              len(query_words), default=None)
+                    if hit and len(query_words & set(re.findall(r'[a-z0-9]+', hit['name'].casefold()))) / len(query_words) < 0.6:
+                        hit = None
+                if not hit:
+                    matched = []
+                    break
+                matched.append(hit['asin'])
+            if len(matched) == 2 and matched[0] != matched[1]:
+                items = await catalog.details(matched)
+                if len(items) == 2:
+                    for item, supplied in zip(items, plan.names):
+                        parts = re.split(r'\s*[;|]\s*', supplied, maxsplit=1)
+                        if len(parts) > 1 and parts[1].strip():
+                            item['features'] = [*item.get('features', []), 'User-supplied specs: ' + parts[1].strip()[:500]]
+                    listing_tradeoffs(items)
+                    return response('comparison', 'Compared the supplied specs with the available Amazon listing data.',
+                                    products=items, asOf=datetime.now(timezone.utc).isoformat(), category='')
         return manual_comparison(plan.names, text)
     if plan.op == 'clarify':
         return response('clarify', plan.question)
@@ -149,6 +238,7 @@ async def results(plan, ctx, catalog, text):
         items = await catalog.details(ids)
         if len(items) != 2:
             return response('clarify', 'One listing is unavailable. Please select two current products.')
+        listing_tradeoffs(items)
         ctx.update(selected=ids, manual=[])
         budget = ctx.get('filters', {}).get('max_price') if set(ids).issubset(ctx.get('ids', [])) else None
         message = 'Here are the two current listings side by side.'

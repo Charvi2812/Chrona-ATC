@@ -51,6 +51,8 @@ export default function Workspace({ name, token, theme, setTheme, onLogout }) {
       if (spotify.playTyped(text)) setPrompt('');
       return;
     }
+    const amazonTab = !file && /\bamazon\b/i.test(text) ? window.open('about:blank', '_blank') : null;
+    if (amazonTab) amazonTab.opener = null;
     const voiceRequest = !submitted && voiceDraft;
     if (!submitted) setVoiceDraft(false);
     sending.current = true;
@@ -79,6 +81,12 @@ export default function Workspace({ name, token, theme, setTheme, onLogout }) {
       const r = await api('/api/chat', { method:'POST', body:form });
       const result = await r.json();
       if (!r.ok) throw new Error(result.detail || result.error);
+      const amazonUrl = result.taskResult?.url || result.taskResult?.links?.[0];
+      if (amazonTab) {
+        if (result.intent === 'amazon' && amazonUrl && /^https:\/\/(?:www\.)?amazon\.in\//i.test(amazonUrl)) {
+          amazonTab.location.replace(amazonUrl);
+        } else if (!amazonTab.closed) amazonTab.close();
+      }
       const amazon = result.intent === 'amazon' ? result.taskResult.requestId || result.taskResult.action || 'shopping' : undefined;
       const complete = [...messages, { ...question, amazon }, { role:'assistant', text:result.reply, model:result.model,
         taskResult:result.taskResult, speak:voiceRequest, amazon }];
@@ -94,6 +102,7 @@ export default function Workspace({ name, token, theme, setTheme, onLogout }) {
       if (!saved.ok) throw new Error('Could not save chat history.');
       loadChats();
     } catch (error) {
+      if (amazonTab && !amazonTab.closed) amazonTab.close();
       if (chatVersion.current === version) setMessages(current => [...current, { role:'assistant', text:error.message || 'Could not reach Chrona.' }]);
     } finally {
       sending.current = false;

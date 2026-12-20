@@ -45,7 +45,7 @@ function MusicCard({ result, busy, run, retry, wait, selectDevice }) {
 // Only literal typed shortcuts are routed here. Never inspect model output or history.
 export function isSpotifyShortcut(text) {
   return text.length <= 200 && !/[\r\n]/.test(text) &&
-    /^play\s+.+?\s+(?:by\s+.+|on\s+spotify[.!]?)$/i.test(text);
+    /^play\s+.+?(?:\s+by\s+.+|\s+on\s+spotify[.!]?)?[.!]?$/i.test(text);
 }
 
 export function useSpotifyPlayer(api, chatVisible) {
@@ -55,6 +55,7 @@ export function useSpotifyPlayer(api, chatVisible) {
   const [inline, setInline] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const start = useRef(null);
+  const startTab = useRef(null);
   const sequence = useRef(0);
   const pending = useRef(false);
 
@@ -86,6 +87,10 @@ export function useSpotifyPlayer(api, chatVisible) {
       const next = await response.json();
       if (id !== sequence.current) return;
       if (!response.ok) throw new Error();
+      if (command.action === 'start' && next.url && startTab.current) {
+        if (!startTab.current.closed) startTab.current.location.replace(next.url);
+        startTab.current = null;
+      }
       if (command.action !== 'start' && !next.url && ['free', 'restricted', 'no_device', 'device'].includes(next.kind)) {
         next.url = result?.url;
         next.track = result?.track;
@@ -96,11 +101,13 @@ export function useSpotifyPlayer(api, chatVisible) {
       if (!['no_device', 'not_ready', 'device', 'limited', 'choose_device'].includes(next.kind) || command.action !== 'start') {
         start.current = null;
       }
-      if (command.action === 'start' && next.url && ['free', 'restricted', 'no_device'].includes(next.kind)) {
-        window.open(next.url, '_blank', 'noopener,noreferrer');
-      }
     } catch {
       if (id !== sequence.current) return;
+      if (command.action === 'start' && startTab.current) {
+        const searchUrl = 'https://open.spotify.com/search/' + encodeURIComponent(command.query.replace(/^play\s+/i, ''));
+        if (!startTab.current.closed) startTab.current.location.replace(searchUrl);
+        startTab.current = null;
+      }
       start.current = null;
       setResult({ kind: 'temporary', message: 'Couldn’t reach Spotify. Please try again.' });
     } finally {
@@ -128,9 +135,16 @@ export function useSpotifyPlayer(api, chatVisible) {
   return {
     result, busy, wait, inline, run, reset, setDialogOpen,
     dismiss: () => setInline(false),
+    startTyped(query) {
+      startTab.current = window.open('about:blank', '_blank');
+      if (startTab.current) startTab.current.opener = null;
+      run({ action: 'start', query });
+    },
     playTyped(query) {
       setInline(true);
       if (pending.current || wait) return false;
+      startTab.current = window.open('about:blank', '_blank');
+      if (startTab.current) startTab.current.opener = null;
       run({ action: 'start', query });
       return true;
     },
@@ -148,7 +162,7 @@ export function SpotifyInline({ player, dialog }) {
       <button type="button" aria-label="Hide Spotify player" onClick={player.dismiss}>×</button>
     </div>
     {player.busy && <p role="status">Waiting for Spotify…</p>}
-    {player.result && <MusicCard {...player} />}
+    {player.result && !['free', 'restricted'].includes(player.result.kind) && <MusicCard {...player} />}
     {['disconnected', 'disabled', 'expired', 'permissions', 'setup'].includes(player.result?.kind) &&
       <button type="button" onClick={() => dialog.current.showModal()}>Open Add-ons</button>}
   </aside>;
@@ -267,16 +281,17 @@ export default function SpotifyAddon({ dialog, api, player, children }) {
         onChange={event => accountAction('enable', { enabled: event.target.checked })} /> Enable Spotify</label>}
       {active && <form className="spotify-input" onSubmit={event => {
         event.preventDefault();
-        if (query.trim()) run({ action: 'start', query: query.trim() });
+        const title = query.trim();
+        if (title) player.startTyped(title);
       }}>
-        <label htmlFor="spotify-query">Song and artist</label>
-        <div><input id="spotify-query" maxLength={200} placeholder="Play Tum Hi Ho by Arijit Singh"
+        <label htmlFor="spotify-query">Song name</label>
+        <div><input id="spotify-query" maxLength={200} placeholder="Tum Hi Ho"
           value={query} onChange={event => setQuery(event.target.value)} required />
           <button className="spotify-primary" disabled={!query.trim() || busy || !!wait}>Go</button></div>
       </form>}
-      {result && <MusicCard {...player} busy={busy} />}
+      {result && !['free', 'restricted'].includes(result.kind) && <MusicCard {...player} busy={busy} />}
       <small>Spotify handles playback. Your encrypted connection stays on this server until you disconnect.
-        You can also type “Play Tum Hi Ho by Arijit Singh” in the chat box. Music requests stay out of chat history.</small>
+        You can also type “Play Tum Hi Ho” in the chat box. Music requests stay out of chat history.</small>
     </>}
     {busy && <p role="status">Waiting for Spotify…</p>}
     {notice && <p role="alert">{notice}</p>}

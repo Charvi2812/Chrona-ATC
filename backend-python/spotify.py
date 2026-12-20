@@ -28,7 +28,7 @@ MESSAGES = {
     'expired': 'Your Spotify connection expired. Please reconnect Spotify.',
     'permissions': 'Reconnect Spotify and allow playback access to use these controls.',
     'no_device': 'Please open Spotify on your device to enable playback.',
-    'not_ready': 'Spotify hasn’t connected yet. Check that the desktop app is signed in to the same Spotify account.',
+    'not_ready': 'Spotify Web Player has not connected yet. Keep Chrona open and retry.',
     'device': 'This device cannot be controlled. Choose another device in Spotify and retry.',
     'limited': 'Spotify is busy. Please wait a moment before trying again.',
     'temporary': 'Spotify didn’t respond. Please try again shortly.',
@@ -283,26 +283,6 @@ def local_workspace(request):
     return all(ip.strip() in loopback for ip in forwarded.split(','))
 
 
-def open_spotify_desktop():
-    # Launch only the installed client. Spotify Connect handles the actual song
-    # using the requesting user's OAuth grant, never a shell command or UI keys.
-    if os.name != 'nt':
-        return False
-    for root, relative in [('APPDATA', 'Spotify/Spotify.exe'),
-                           ('LOCALAPPDATA', 'Microsoft/WindowsApps/Spotify.exe')]:
-        directory = os.getenv(root)
-        if not directory or not Path(directory).is_absolute():
-            continue
-        exe = Path(directory) / relative
-        try:
-            if exe.is_file():
-                os.startfile(str(exe))
-                return True
-        except OSError:
-            continue
-    return False
-
-
 async def playback_device(session, requested=None, *, allow_default=False):
     devices = (await session.call('GET', '/me/player/devices')).get('devices', [])
     available = [d for d in devices if not d.get('is_restricted') and (d.get('id') or d.get('is_active'))]
@@ -329,6 +309,24 @@ async def playback_device(session, requested=None, *, allow_default=False):
     raise SpotifyError('no_device')
 
 
+def open_spotify_desktop():
+    if os.name != 'nt':
+        return False
+    for root, relative in [('APPDATA', 'Spotify/Spotify.exe'),
+                           ('LOCALAPPDATA', 'Microsoft/WindowsApps/Spotify.exe')]:
+        directory = os.getenv(root)
+        if not directory or not Path(directory).is_absolute():
+            continue
+        exe = Path(directory) / relative
+        try:
+            if exe.is_file():
+                os.startfile(str(exe))
+                return True
+        except OSError:
+            continue
+    return False
+
+
 async def start_track(session, cmd, tier, track, local):
     async def play(device):
         params = {'device_id': device['id']} if device.get('id') else {}
@@ -340,16 +338,12 @@ async def start_track(session, cmd, tier, track, local):
             await play(device)
         return device, choices
     except SpotifyError as exc:
-        # Only a missing device (including an explicit rejection of the default
-        # target) can trigger launch. Never replay a timeout or successful PUT.
         if not local or cmd.deviceId or exc.kind != 'no_device':
             raise
         session.check_enabled()
         if not await asyncio.to_thread(open_spotify_desktop):
             raise
 
-    # The desktop client takes a few seconds to register with Spotify Connect.
-    # Poll discovery only, and never send a second untargeted play command.
     for delay in (1, 1, 2, 3, 4, 5):
         await asyncio.sleep(delay)
         session.check_enabled()

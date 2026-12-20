@@ -31,7 +31,7 @@ For local sign-in, add `http://localhost:3000` to Allowed JavaScript Origins in 
 
 ## Spotify add-on
 
-Open **Add-ons → Connect Spotify**, authorize your own account and check **Enable Spotify**. In the main chat box type `Play Tum Hi Ho by Arijit Singh` or `Play Tum Hi Ho on Spotify` and press Enter. These typed shortcuts go directly to the Spotify player, outside the AI and conversation history. Add-ons also accepts a song title without the command.
+Open **Add-ons → Connect Spotify**, authorize your own account and check **Enable Spotify**. In Add-ons, enter just the song name and choose **Go**. In the main chat box you can also type `Play Tum Hi Ho` and press Enter. These typed shortcuts go directly to the Spotify player, outside the AI and conversation history.
 
 Playback uses the active Spotify device first. If there is only one available idle device, Chrona targets it directly. If several are idle, choose one on the music card. On a local Windows workspace, a typed play request with no available device opens the installed Spotify desktop app automatically. Chrona waits up to six discovery checks for Spotify Connect and starts the song when the device appears. Keep the desktop app signed in to the same Spotify account. If the local app is unavailable, Chrona tries the Spotify link and keeps a manual fallback for blocked tabs. Direct playback requires a Premium account with player access.
 

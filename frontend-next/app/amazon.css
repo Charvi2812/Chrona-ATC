@@ -37,6 +37,8 @@
 .amazon-table th, .amazon-table td { border: 1px solid #353b38; padding: 10px; text-align: left; vertical-align: top; }
 .amazon-table th:first-child { width: 23%; }
 .amazon-table caption { text-align: left; margin-bottom: 10px; }
+.amazon-table ul { margin: 0; padding-left: 18px; }
+.amazon-table li + li { margin-top: 6px; }
 .amazon-progress div { height: 18px; background: #282c29; border-radius: 6px; }
 .amazon-progress div:last-child { width: 68%; }
 @media (prefers-reduced-motion: no-preference) {

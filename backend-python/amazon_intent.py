@@ -146,6 +146,29 @@ async def parse(text, ctx, master):
         return Plan(op='clarify', question='Please choose at most two products.')
     if compare or len(ids) == 2:
         if not ids and not ref:
+            labelled = list(re.finditer(r'(?:^|\|\s*)(?:please\s+)?(?:compare\s+)?(?:product\s+)?([ab])\s*[:=]\s*',
+                                        text.strip(), re.I))
+            if len(labelled) == 2 and {m[1].upper() for m in labelled} == {'A', 'B'}:
+                names = [text.strip()[labelled[i].end():labelled[i + 1].start() if i == 0 else len(text.strip())]
+                         .strip(' |;') for i in range(2)]
+                groups = [
+                    r'₹\s*[\d,]+|\b(?:rs\.?|inr)\s*[\d,]+',
+                    r'\b(?:i[3579]\s*[- ]?\s*\d{4,5}|ryzen\s*[3579]|core\s+ultra\s*\d|snapdragon\s*\w+)\b',
+                    r'\b(?:rtx|gtx|radeon|arc)\s*\w*\s*\d{3,4}\b',
+                    r'\b\d+\s*gb\s*(?:ram|memory|ddr\d?)\b',
+                    r'\b\d+\s*(?:gb|tb)\s*(?:ssd|storage|nvme)\b',
+                    r'\b\d+(?:\.\d+)?\s*(?:inch|inches|hz|mah|hours?|hrs?)\b',
+                    r'\b(?:cotton|fleece|polyester|nylon|linen|leather|silk|wool)\b',
+                    r'\b(?:relaxed|regular|slim|oversized)\s+fit\b',
+                    r'\b(?:size\s*(?:xs|s|m|l|xl|xxl|\d{1,3})|full sleeves?|short sleeves?|zipper|pockets?)\b',
+                    r'\b(?:ribbed hem|lined hood|multiple colors|hooded)\b',
+                ]
+                if any(sum(bool(re.search(pattern, side, re.I)) for pattern in groups) < 2 for side in names):
+                    return Plan(op='clarify', question=(
+                        'Please add at least two basic specs for each product. For laptops include CPU, GPU, RAM, storage, display and price; '
+                        'for clothing include material, fit, size and key features. Use: Compare A: product; specs | B: product; specs.'
+                    ))
+                return Plan(op='manual', names=names)
             parts = re.split(r'\s+(?:vs\.?|versus|and|aur|और)\s+|\s*\|\s*', re.sub(r'^(?:please )?compare\s+', '', text.strip(), flags=re.I), maxsplit=1, flags=re.I)
             if len(parts) == 2 and not re.search(r'\b(these|both|dono|them)\b', t):
                 names = [v.strip()[:300] for v in parts]

@@ -266,8 +266,17 @@ function Comparison({ task }) {
   const category = /laptop|macbook/i.test(type) ? 'Computers' : /hoodie|shirt|dress/i.test(type) ? 'Apparel'
     : /shoe|sneaker/i.test(type) ? 'Shoes' : task.category;
   const fields = task.manual ? ['Features'] :
-    ['Brand', 'Price', 'Rating', ...rows[category] || rows.Electronics, 'Warranty', 'Features', 'Availability'];
+    ['Brand', 'Price', 'Rating', 'Specifications', ...rows[category] || rows.Electronics, 'Warranty', 'Features', 'Availability'];
+  fields.push('Pros', 'Cons');
   function value(p, key) {
+    if (key === 'Pros' || key === 'Cons') {
+      const points = p[key.toLowerCase()] || [];
+      return points.length ? <ul>{points.map((point, index) => <li key={index}>{point}</li>)}</ul> : missing;
+    }
+    if (key === 'Specifications') {
+      const specs = Object.entries(p.specs || {});
+      return specs.length ? <ul>{specs.map(([name, detail]) => <li key={name}>{name}: {detail}</li>)}</ul> : missing;
+    }
     if (key === 'Price') return money(p.price) || missing;
     if (key === 'Rating') return <Rating item={p} />;
     if (key === 'Features') return p.features.join(' · ') || missing;
@@ -328,7 +337,7 @@ export function AmazonMessage({ message, previous }) {
       <small>Product prices and availability are accurate as of the date/time indicated and are subject to change. Any price and availability information displayed on Amazon.in at the time of purchase will apply to the purchase of this product.</small>
       <small>CERTAIN CONTENT THAT APPEARS IN THIS APPLICATION COMES FROM AMAZON SELLER SERVICES PRIVATE LIMITED. THIS CONTENT IS PROVIDED ‘AS IS’ AND IS SUBJECT TO CHANGE OR REMOVAL AT ANY TIME.</small>
     </>}
-    {task.url && <External href={task.url}>{catalog && !stale ? 'View More on Amazon' : 'Search on Amazon'}</External>}
+    {task.url && catalog && !stale && <External href={task.url}>View More on Amazon</External>}
     {task.links?.map((url,i) => <External key={i} href={url}>Open on Amazon · {i+1}</External>)}
     {(stale || task.type === 'amazon_history') && previous?.text && <button disabled={busy}
       onClick={() => submit(task.ids?.length === 2 && !task.url ? 'Compare ' + task.ids.join(' and ') : previous.text)}>Refresh Amazon results</button>}
