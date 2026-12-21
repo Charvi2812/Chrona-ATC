@@ -1,0 +1,11 @@
+# Optional local desktop capabilities. Install only on the Windows machine that runs Chrona.
+pyautogui>=0.9.54
+pyperclip>=1.9
+PyGetWindow>=0.0.9
+playwright>=1.50,<2.0
+pycaw>=20240210
+comtypes>=1.4
+sounddevice>=0.5
+openwakeword>=0.6
+numpy>=1.26
+Send2Trash>=1.8
