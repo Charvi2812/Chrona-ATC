@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Chrona full page",
+  "version": "1.0.0",
+  "permissions": [
+    "activeTab",
+    "debugger"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  }
+}

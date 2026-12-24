@@ -1,0 +1,151 @@
+.spotify-launch, .spotify-addon button, .spotify-addon .spotify-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #202323;
+  border: 1px solid #383c3a;
+  color: #e6eae6;
+  padding: 9px 14px;
+  border-radius: 10px;
+  font: 600 13px Manrope, sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+}
+.spotify-launch { margin-left: auto; }
+.spotify-launch + .corner-chrona { margin-left: 16px; }
+.spotify-addon {
+  width: min(510px, calc(100% - 24px));
+  max-height: 90dvh;
+  margin: auto;
+  padding: clamp(18px, 5vw, 30px);
+  background: #101212;
+  color: #edf0ed;
+  border: 1px solid #343836;
+  border-radius: 18px;
+  font: 14px/1.55 Manrope, sans-serif;
+  overflow: auto;
+}
+.spotify-addon::backdrop { background: #000a; }
+.spotify-addon.addons-page {
+  position: static;
+  inset: auto;
+  box-sizing: border-box;
+  width: min(940px, 100%);
+  height: 100%;
+  max-height: none;
+  margin: 0 auto;
+  padding: 48px clamp(20px, 4vw, 48px) 34px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow-y: auto;
+}
+.spotify-addon.addons-page .spotify-heading:first-child { margin-bottom: 8px; }
+.spotify-addon.addons-page > .amazon-settings { margin-top: 12px; }
+.spotify-addon[open], .spotify-card, .spotify-input { display: grid; gap: 16px; }
+.spotify-heading, .spotify-actions, .spotify-actions form, .spotify-actions label,
+.spotify-enable, .spotify-input div, .spotify-track { display: flex; align-items: center; gap: 10px; }
+.spotify-heading { justify-content: space-between; }
+.spotify-heading h2 { font-size: 22px; font-weight: 700; }
+.spotify-heading:first-child { padding-bottom: 15px; border-bottom: 1px solid #303432; }
+.spotify-heading:first-child button { font-size: 20px; padding: 4px 11px; }
+.spotify-heading img { width: 104px; }
+.spotify-addon small { display: block; color: #a2aba6; font-size: 12px; }
+.spotify-addon input { accent-color: #dceca2; }
+.spotify-input { gap: 6px; }
+.spotify-input input { min-width: 0; flex: 1; padding: 11px; border-radius: 10px; background: #191b1b; border: 1px solid #424844; color: #fff; }
+.spotify-addon .spotify-primary { color: #111; background: #edf0ed; }
+.spotify-addon button:disabled { opacity: .55; cursor: default; }
+.spotify-addon button:hover:enabled, .spotify-launch:hover, .spotify-addon a:hover { border-color: #abb5ae; text-decoration: underline; }
+.spotify-card { padding: 16px; border-radius: 13px; border: 1px solid #353b38; background: #171919; }
+.spotify-track { color: #d8ddd9; overflow-wrap: anywhere; text-decoration: none; }
+.spotify-track strong { display: block; font-size: 17px; color: #fff; }
+.spotify-track img { flex: none; height: auto; }
+.spotify-track small { margin-top: 3px; }
+.spotify-actions, .spotify-actions form, .spotify-actions label { flex-wrap: wrap; }
+.spotify-actions input { width: min(130px, 32vw); }
+.light-theme .spotify-addon img { filter: none; }
+/* Keep the transcript, player and composer in separate, bounded grid cells. */
+.chat-area:has(> .spotify-inline) {
+  display: grid;
+  grid-template-areas: "header" "messages" "player" "composer";
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+}
+.chat-area:has(> .spotify-inline) > header { grid-area: header; }
+.chat-area:has(> .spotify-inline) > .conversation {
+  grid-area: messages;
+  padding: 0;
+  margin-inline: auto;
+  min-height: 0;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.chat-area:has(> .spotify-inline) > .composer-wrap {
+  grid-area: composer;
+  inset: auto;
+  z-index: 1;
+  position: relative;
+  width: min(780px, calc(100% - 24px));
+  padding: 10px 0 max(8px, env(safe-area-inset-bottom));
+  max-height: 38dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.spotify-inline {
+  grid-area: player;
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(780px, calc(100% - 24px));
+  margin: 0 auto;
+  max-height: 34dvh;
+  min-height: 0;
+  padding: 10px 14px;
+  gap: 8px;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.spotify-inline .spotify-heading:first-child { padding: 0; border: 0; }
+.spotify-inline .spotify-card { padding: 0; border: 0; background: transparent; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.spotify-inline .spotify-track img { width: 52px; }
+.spotify-inline .spotify-track span { min-width: 0; line-height: 1.35; }
+.spotify-inline .spotify-track strong { font-size: 16px; }
+.spotify-inline .spotify-track small { color: #bdd8b9; }
+.spotify-inline .spotify-actions { justify-content: center; gap: 6px; }
+.spotify-inline .spotify-actions button { overflow-wrap: anywhere; max-width: 100%; }
+.spotify-inline .spotify-transport { flex: 1 1 0; padding: 9px 4px; }
+.spotify-inline .spotify-transport:is(.play, .pause) { background: #edf0ed; color: #111; }
+.spotify-inline .spotify-volume { flex: 1 1 200px; }
+.spotify-inline .spotify-volume label { flex-wrap: nowrap; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.spotify-inline .spotify-volume input { min-width: 0; flex: 1; cursor: pointer; }
+.spotify-inline [role=status] { font-size: 13px; color: #c2c8c4; }
+.light-theme .spotify-inline img { filter: invert(1) hue-rotate(180deg); }
+@media (min-width: 1000px) {
+  .chat-area:has(> .spotify-inline) {
+    --player-width: clamp(246px, 21vw, 300px);
+    grid-template-areas: "header header header header" ". messages player ." ". composer player .";
+    grid-template-columns: 1fr minmax(0, min(816px, calc(100% - var(--player-width) - 18px))) var(--player-width) 1fr;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .chat-area:has(> .spotify-inline) > :is(.conversation, .composer-wrap) {
+    width: calc(100% - 36px);
+  }
+  .spotify-inline {
+    align-self: start;
+    width: 100%;
+    max-height: calc(100% - 36px);
+    margin: 18px 0;
+    padding: 16px;
+    gap: 16px;
+  }
+  .spotify-inline .spotify-heading:first-child { padding-bottom: 12px; border-bottom: 1px solid #303432; }
+  .spotify-inline .spotify-card { gap: 16px; }
+  .spotify-inline .spotify-track img { width: 64px; }
+  .spotify-inline .spotify-volume { flex-basis: 100%; margin-top: 8px; }
+}
+@media (max-height: 480px) {
+  .chat-area:has(> .spotify-inline) > header { height: 46px; }
+  .chat-area:has(> .spotify-inline) > .composer-wrap { padding: 4px 0; }
+}

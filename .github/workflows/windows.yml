@@ -1,0 +1,96 @@
+name: Windows companion
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version without v
+        required: true
+        type: string
+      publish:
+        description: Publish a new public GitHub release
+        default: false
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    env:
+      CHRONA_WEB_ORIGIN: ${{ vars.CHRONA_WEB_ORIGIN }}
+      CHRONA_ASSISTANT_API: ${{ vars.CHRONA_ASSISTANT_API }}
+      CHRONA_RELEASE_REPOSITORY: ${{ vars.CHRONA_RELEASE_REPOSITORY || github.repository }}
+    outputs:
+      version: ${{ steps.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: Validate version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $number = if ($env:GITHUB_EVENT_NAME -eq 'push') { $env:GITHUB_REF_NAME -replace '^v','' } else { $env:INPUT_VERSION }
+          if ($number -notmatch '^\d{1,4}\.\d{1,4}\.\d{1,4}$') { throw 'Invalid version' }
+          "number=$number" >> $env:GITHUB_OUTPUT
+      - name: Install Windows dependencies and test
+        working-directory: companion
+        run: |
+          if (!(Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) { choco install innosetup --version=6.7.3 -y --no-progress }
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+          if ($LASTEXITCODE) { throw 'Dependency install failed' }
+          .\.venv\Scripts\python.exe -B -m unittest discover -q
+      - name: Package Windows application and installer
+        shell: powershell
+        env:
+          VERSION: ${{ steps.version.outputs.number }}
+          PFX_B64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if ($env:PFX_B64) {
+            $bytes=[Convert]::FromBase64String($env:PFX_B64)
+            $cert=[Security.Cryptography.X509Certificates.X509Certificate2]::new($bytes,$env:PFX_PASSWORD,[Security.Cryptography.X509Certificates.X509KeyStorageFlags]::PersistKeySet)
+            $store=[Security.Cryptography.X509Certificates.X509Store]::new('My','CurrentUser')
+            $store.Open('ReadWrite')
+            $store.Add($cert)
+            $store.Close()
+            $env:CHRONA_SIGN_THUMBPRINT=$cert.Thumbprint
+          }
+          $env:PFX_B64=$null
+          $env:PFX_PASSWORD=$null
+          .\companion\Release.ps1 -Version $env:VERSION
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Chrona-Windows
+          path: companion/dist/production/Chrona-ATC-Setup.exe*
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    environment: public-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Chrona-Windows
+      - name: Verify and publish only installer assets
+        env:
+          GH_TOKEN: ${{ secrets.DISTRIBUTION_TOKEN || github.token }}
+          TARGET: ${{ vars.CHRONA_RELEASE_REPOSITORY || github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          sha256sum -c Chrona-ATC-Setup.exe.sha256
+          gh api "repos/$TARGET" --jq .private | grep -qx false
+          args=()
+          if [[ "$TARGET" == "$GITHUB_REPOSITORY" ]]; then args+=(--target "$GITHUB_SHA"); fi
+          gh release create "v$VERSION" Chrona-ATC-Setup.exe Chrona-ATC-Setup.exe.sha256 --repo "$TARGET" --title "Chrona ATC $VERSION" --notes "Windows x64. Check SHA-256 before installing. Quit the tray app before upgrading." "${args[@]}"
